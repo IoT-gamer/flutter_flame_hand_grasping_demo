@@ -22,7 +22,7 @@ class HandTrackingService {
     _plugin ??= HandLandmarkerPlugin.create(
       numHands: 1,
       minHandDetectionConfidence: 0.5,
-      delegate: HandLandmarkerDelegate.CPU,
+      delegate: HandLandmarkerDelegate.cpu,
     );
 
     final image = data['image'] as CameraImage;
