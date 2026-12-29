@@ -28,7 +28,7 @@ These instructions will get you a copy of the project up and running on your loc
 
 ### Prerequisites
 
-* Flutter SDK (version 3.8.1 or higher recommended)
+* Flutter SDK (Dart SDK version 3.14.3 or higher recommended)
 
 * Android Studio or VS Code with Flutter and Dart plugins
 

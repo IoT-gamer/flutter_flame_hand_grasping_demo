@@ -1,5 +1,5 @@
 import 'package:flame/components.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A custom Flame component for drawing a series of connected lines.
 /// This class is not part of the standard Flame library but is provided
