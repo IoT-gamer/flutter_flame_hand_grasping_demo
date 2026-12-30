@@ -8,19 +8,13 @@ This repository contains a Flutter Flame game demo that showcases real-time hand
 
 ## 🚀 Features
 
-* **Real-time Hand Tracking:** Utilizes the hand_landmarker plugin to detect and visualize hand landmarks from the device's camera feed.
-
+* **Real-time Hand Tracking:** Utilizes the official `mediapipe_vision` plugin (`HandLandmarker` task in `RunningMode.liveStream`) to detect and visualize hand landmarks from the device's camera feed.
+* **Deferred Pixel Conversion & GPU Fallback:** Uses `VisionImage.deferred` on Android to skip YUV420-to-RGBA conversion for dropped frames, with automatic GPU-to-CPU delegate fallback.
 * **Flame Game Integration:** Integrates hand tracking data into a Flame game environment, allowing for interactive gameplay.
-
 * **Object Grasping:** Detects when the thumb tip and index finger tip are both "colliding" with a virtual water bottle, enabling a "grasping" mechanic.
-
 * **Object Crushing:** When the thumb and index finger tips are touching each other while grasping the bottle, the bottle's sprite changes to a "crushed" state.
-
-* **Responsive Hand Visualization:** Displays the detected hand skeleton and landmarks, dynamically updating their positions based on the camera input.
-
-* **Camera Control:** Manages camera initialization and image stream processing for hand detection.
-
-* **State Management:** Uses flutter_bloc for robust state management of the hand tracking process.
+* **Responsive Hand Visualization:** Displays the detected hand skeleton and landmarks, dynamically updating their positions with rotation and front-camera mirroring alignment.
+* **State Management:** Uses `flutter_bloc` and `flame_bloc` for state management of the hand tracking pipeline.
 
 ## 🛠️ Getting Started
 
@@ -28,11 +22,9 @@ These instructions will get you a copy of the project up and running on your loc
 
 ### Prerequisites
 
-* Flutter SDK (Dart SDK version 3.14.3 or higher recommended)
-
+* Flutter (Dart SDK `3.14.3+`)
 * Android Studio or VS Code with Flutter and Dart plugins
-
-* A physical Android device with a camera (iOS is not yet supported)
+* A physical Android or iOS device with a camera (recommended for real-time performance and GPU delegate testing)
 
 ### Installation
 
@@ -47,9 +39,21 @@ These instructions will get you a copy of the project up and running on your loc
     flutter pub get
     ```
 
-3. **Run the application:**
+3. **Bundle the MediaPipe model asset:**
+    Download and bundle the `hand_landmarker` model into `assets/mediapipe/` before building:
+    ```bash
+    dart run mediapipe_core:bundle_models
+    ```
 
-    Connect your Android device and run the app:
+4. **Configure Camera Permissions (iOS):**
+    If building for iOS, ensure `NSCameraUsageDescription` is present in `ios/Runner/Info.plist`:
+    ```xml
+    <key>NSCameraUsageDescription</key>
+    <string>Camera access is required for real-time hand landmark detection.</string>
+    ```
+
+5. **Run the application:**
+    Connect your physical device and run the app:
     ```bash
     flutter run
     ```
@@ -57,20 +61,17 @@ These instructions will get you a copy of the project up and running on your loc
 
 ## ⚙️ How it Works
 
-The application uses the `hand_landmarker` plugin, which leverages MediaPipe's Hand Landmarker model to detect hand keypoints.
+The application uses the `mediapipe_vision` plugin, which leverages MediaPipe's `HandLandmarker` task in asynchronous `RunningMode.liveStream` mode to detect 21 hand keypoints.
 
-1. `HandTrackingService`: Handles camera initialization, starts the camera image stream, and offloads hand landmark detection to a separate isolate using `integral_isolates` to prevent UI jank.
-
-2. `HandTrackingCubit`: Manages the state of the hand tracking. It emits states like `HandTrackingInitial`, `HandTrackingLoading`, `HandTrackingSuccess` (with hand data), and `HandTrackingFailure`.
-
-3. `HandGraspingGame` **(Flame Game)**:
-    * Initializes the Flame game engine.
-    * Contains `HandGraspingWorld`, which holds the game components.
-    * `HandVisualizer`: Listens to the `HandTrackingCubit`'s state changes. When `HandTrackingSuccess` is emitted with hand data, it updates the positions of `HandLandmarkComponent` (circles representing landmarks) and `HandConnectionComponent` (lines connecting landmarks) to visualize the hand.
-    * `WaterBottle`: A `SpriteComponent` that represents the interactive object. It has a `RectangleHitbox` to detect collisions with specific hand landmarks.
-    * **Collision Detection:** The `INDEX_FINGER_TIP` and `THUMB_TIP` `HandLandmarkComponents` have `CircleHitboxes`. When these hitboxes collide with the `WaterBottle`'s hitbox, the game logic determines if the bottle is being "grasped" or "crushed."
-    * **Grasping Logic:** The `WaterBottle` component tracks which finger tips are currently colliding with it. If both the index and thumb tips are colliding, the bottle's position is updated to follow the average position of these two landmarks, simulating a grasp.
-    * **Crushing Logic:** A separate collision check between the `INDEX_FINGER_TIP` and `THUMB_TIP` `HandLandmarkComponents` determines if the fingers are touching each other. If they are, and the bottle is also being grasped, the `WaterBottle` sprite changes to its "crushed" version.
+1. **`HandTrackingService`:** Handles camera initialization (locking capture orientation to `DeviceOrientation.landscapeLeft` to match the game's landscape lock), initializes `HandLandmarker` with GPU-to-CPU fallback, wraps camera frames using `VisionImage.deferred` (YUV420-to-RGBA on Android, BGRA8888 on iOS), and streams `HandTrackingFrame` results with per-frame rotation and mirroring metadata.
+2. **`HandTrackingCubit`:** Manages the state of the hand tracking pipeline, emitting `HandTrackingInitial`, `HandTrackingLoading`, `HandTrackingSuccess` (with `List<List<NormalizedLandmark>>`, `rotationDegrees`, and `mirrorHorizontally`), and `HandTrackingFailure`.
+3. **`HandGraspingGame` (Flame Game):**
+    * Initializes the Flame game engine and `HandGraspingWorld`.
+    * **`HandVisualizer`:** Starts tracking in `onMount()` after `FlameBlocListenable` attaches to `HandTrackingCubit`. On each `HandTrackingSuccess`, it rotates and mirrors the normalized landmarks into Flame's centered world coordinates and smoothly updates `HandLandmarkComponent` and `HandConnectionComponent`.
+    * **`WaterBottle`:** A `SpriteComponent` that represents the interactive object with a `RectangleHitbox` to detect collisions with specific hand landmarks.
+    * **Collision Detection:** The `INDEX_FINGER_TIP` and `THUMB_TIP` `HandLandmarkComponent`s have `CircleHitbox`es. When these hitboxes collide with the `WaterBottle`'s hitbox, the game logic determines if the bottle is being "grasped" or "crushed."
+    * **Grasping Logic:** The `WaterBottle` tracks which fingertips are currently colliding with it. If both the index and thumb tips are colliding, the bottle interpolates toward the midpoint between those two landmarks.
+    * **Crushing Logic:** A separate collision check between the `INDEX_FINGER_TIP` and `THUMB_TIP` components determines if the fingers are touching. If they are touching while grasping the bottle, the `WaterBottle` switches to its crushed sprite.
 
 ## 📂 Project Structure
 
@@ -82,57 +83,43 @@ lib/
   game/
     components/
       hand_connection_component.dart  # Visualizes connections between landmarks
-      hand_landmark_component.dart  # Visualizes individual landmarks
-      hand_visualizer.dart      # Orchestrates hand visualization
-      line_component.dart       # Utility for drawing lines in Flame
-      status.dart               # Displays status messages in-game
-      water_bottle.dart         # The interactive water bottle object
+      hand_landmark_component.dart    # Visualizes individual landmarks
+      hand_visualizer.dart            # Orchestrates hand visualization
+      line_component.dart             # Utility for drawing lines in Flame
+      status.dart                     # Displays status messages in-game
+      water_bottle.dart               # The interactive water bottle object
     game.dart                   # Main Flutter widget for the Flame game
     hand_grasping_game.dart     # The core FlameGame class
   models/
     hand_connections.dart       # Defines hand landmark connections
     hand_landmark.dart          # Enum for hand landmark types
   services/
-    hand_tracking_service.dart  # Handles camera and hand landmark detection
+    hand_tracking_service.dart  # Handles camera and MediaPipe HandLandmarker stream
   main.dart                     # Entry point of the Flutter application
-pubspec.yaml                    # Project dependencies and assets
+pubspec.yaml                    # Project dependencies, assets, and MediaPipe model hooks
 ```
 
 ## Assets
-
-The game uses the following image assets:
-
+The game uses the following assets declared in `pubspec.yaml`:
 * `assets/images/water_bottle.png`
-
 * `assets/images/water_bottle_crushed.png`
-
-Make sure these files are present in your `assets/images` directory and are correctly listed in `pubspec.yaml`.
+* `assets/mediapipe/` (generated via `dart run mediapipe_core:bundle_models`)
 
 ## 📱 Platform Support
-
 | Platform | Supported | Tested |
 | :------- | :-------: | :----: |
 | **Android**| ✅        | ✅     |
-| **iOS** | 🚧        | ❌     |
+| **iOS** | ✅        | ❌     |
 
 ## ❗ Troubleshooting
-
-* Ensure you have the necessary permissions to access the camera.
-
-* If `no hand detected` appears, try adjusting the lighting or moving your hand back from the camera or try slower motion.
-
-* If grasping does not move the water bottle object, make sure the thumb and insex finger tip remains inside the water bottle's hitbox. Try slower motion.
+* Stuck on `"Initializing hand tracking..."` or missing model error: Make sure you ran `dart run mediapipe_core:bundle_models` after `flutter pub get` and performed a full restart (not hot reload).
+* **Camera permissions:** Ensure camera access is granted on the device.
+* **No hand detected:** Try adjusting the lighting, moving your hand slightly further from the camera, or moving more slowly.
+* **Grasping doesn't move the bottle:** Make sure both the thumb tip and index fingertip stay inside the water bottle's hitbox and try slower motion.
 
 ## 🚧 Future Work / Known Issues
-
-* **iOS Compatibility:** This demo is currently not compatible with iOS. Further development is needed to support hand tracking on iOS devices.
-
-* **Performance Optimization:** While isolates are used for detection, further optimizations might be needed for very high frame rates or lower-end devices.
-
-* **Multi-hand Support:** The current implementation primarily focuses on a single hand. Extending it to support multiple hands would involve iterating through all detected hands and managing their respective interactions.
-
-## 🤝 Contributing
-Contributions are welcome! Please feel free to open issues or submit pull requests.
+* **iOS Verification:** iOS is now supported via `mediapipe_vision`, though physical-device testing and orientation verification on iOS are still pending.
+* **Multi-hand Support:** The current implementation tracks a single hand (`numHands: 1`). Extending it to multiple hands involves increasing `numHands` and managing per-hand landmark components and interactions.
 
 ## 📄 License
 This project is licensed under the MIT License - see the `LICENSE` file for details.

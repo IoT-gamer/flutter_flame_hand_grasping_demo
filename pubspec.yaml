@@ -38,8 +38,7 @@ dependencies:
   flame: ^1.38.2
   flame_bloc: ^1.12.24
   flutter_bloc: ^9.1.4
-  integral_isolates: ^0.5.1
-  hand_landmarker: ^2.2.0
+  mediapipe_vision: ^0.7.0
   wakelock_plus: ^1.8.2
   camera: ^0.12.2
   
@@ -72,6 +71,7 @@ flutter:
   assets:
     - assets/images/water_bottle.png
     - assets/images/water_bottle_crushed.png
+    - assets/mediapipe/
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images
@@ -98,3 +98,8 @@ flutter:
   #
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
+
+hooks:
+  user_defines:
+    mediapipe_vision:
+      models: [hand_landmarker]

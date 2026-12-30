@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flame/components.dart';
 import 'package:flame_bloc/flame_bloc.dart';
 import 'package:material_ui/material_ui.dart';
@@ -29,15 +31,12 @@ class HandVisualizer extends Component
 
     children.register<HandLandmarkComponent>();
 
-    await game.handTrackingCubit.startTracking();
-
     // Initialize all landmark components (invisible initially)
     for (final landmarkType in HandLandmark.values) {
       final landmarkComponent = HandLandmarkComponent(
         landmarkType: landmarkType,
-        // Initial position is offscreen
         position: Vector2(game.gameWidth * 2, game.gameHeight * 2),
-        radius: 8.0, // Adjust radius as needed
+        radius: 8.0,
         paint: Paint()..color = Colors.greenAccent.withAlpha(200),
         hasHitbox: landmarksWithHitboxes.contains(landmarkType),
       );
@@ -64,8 +63,17 @@ class HandVisualizer extends Component
       add(connectionComponent);
     }
 
-    // Initially hide all components until hand is detected
     _toggleVisibility(false);
+  }
+
+  @override
+  void onMount() {
+    super.onMount();
+    // Sync current state, then start tracking now that the Bloc listener is active.
+    onNewState(bloc.state);
+    if (bloc.state is HandTrackingInitial) {
+      unawaited(game.handTrackingCubit.startTracking());
+    }
   }
 
   /// Toggles the visibility of all landmark and connection components.
@@ -82,34 +90,38 @@ class HandVisualizer extends Component
   void onNewState(HandTrackingState state) {
     if (state is HandTrackingSuccess) {
       if (state.hands.isNotEmpty) {
-        game.handGraspingWorld.status.text = ''; // Clear status message
-        _toggleVisibility(true); // Show components
+        game.handGraspingWorld.status.text = '';
+        _toggleVisibility(true);
 
-        final hand = state.hands.first; // Assuming only one hand for now
+        final landmarks = state.hands.first;
 
-        // Update each landmark component's position
         for (final landmarkType in HandLandmark.values) {
-          final landmarkData = hand.landmarks[landmarkType.value];
-          // Scale and flip X-axis for correct visualization
-          final scaledX = game.gameWidth / 2 - landmarkData.x * game.gameWidth;
-          final scaledY =
-              landmarkData.y * game.gameHeight - game.gameHeight / 2;
+          final lm = landmarks[landmarkType.value];
+
+          // Rotate normalized coordinates into upright screen space, then mirror for front camera.
+          final (rx, ry) = switch (state.rotationDegrees % 360) {
+            90 => (1.0 - lm.y, lm.x),
+            180 => (1.0 - lm.x, 1.0 - lm.y),
+            270 => (lm.y, 1.0 - lm.x),
+            _ => (lm.x, lm.y),
+          };
+          final nx = state.mirrorHorizontally ? (1.0 - rx) : rx;
+
+          // Map normalized [0, 1] coordinates to Flame's centered world space.
+          final scaledX = nx * game.gameWidth - game.gameWidth / 2;
+          final scaledY = ry * game.gameHeight - game.gameHeight / 2;
           final targetPosition = Vector2(scaledX, scaledY);
 
           final component = _landmarkComponents[landmarkType]!;
-
-          // Apply smoothing
           if (component.position == Vector2.zero()) {
-            // First update, set directly
             component.position = targetPosition;
           } else {
-            // Smoothly interpolate to the target position
             component.position.lerp(targetPosition, _smoothingFactor);
           }
         }
       } else {
         game.handGraspingWorld.status.text = 'no hand detected';
-        _toggleVisibility(false); // Hide components if no hand
+        _toggleVisibility(false);
       }
     } else if (state is HandTrackingLoading) {
       game.handGraspingWorld.status.text = 'Initializing hand tracking...';
